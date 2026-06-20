@@ -1,0 +1,165 @@
+-- StarterGui / salonpapagui / MainFrame / GardenMasterController
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+
+local player = Players.LocalPlayer
+local character = player.Character or player.CharacterAdded:Wait()
+local hrp = character:WaitForChild("HumanoidRootPart")
+
+-- UI Element References (Updated for salonpapagui)
+local frame = script.Parent
+local salonpapagui = frame.Parent
+local harvestBtn = frame:WaitForChild("HarvestToggle")
+local stealBtn = frame:WaitForChild("StealToggle")
+local sellBtn = frame:WaitForChild("SellToggle")
+local plantBtn = frame:WaitForChild("PlantToggle")
+
+-- Find the toggle button inside salonpapagui
+local menuToggleBtn = salonpapagui:WaitForChild("MenuToggleButton")
+
+-- Master Automation States
+local AUTO_HARVEST = false
+local AUTO_STEAL = false
+local AUTO_SELL = false
+local AUTO_PLANT = false
+local MENU_VISIBLE = true 
+
+-- Performance Configurations
+local SCAN_RATE = 0.4        
+local INTERACT_RADIUS = 25    
+local SELL_RADIUS = 15       
+
+-- Refresh character tracking upon player respawn
+player.CharacterAdded:Connect(function(newCharacter)
+	character = newCharacter
+	hrp = newCharacter:WaitForChild("HumanoidRootPart")
+end)
+
+-- Visually animate and update button themes
+local function toggleVisuals(button, isActive)
+	local activeColor = Color3.fromRGB(46, 204, 113) -- Green
+	local inactiveColor = Color3.fromRGB(231, 76, 60) -- Red
+	
+	local displayName = button.Name:gsub("Toggle", "")
+	button.Text = displayName .. ": " .. (isActive and "ON" or "OFF")
+	
+	TweenService:Create(button, TweenInfo.new(0.25), {
+		BackgroundColor3 = isActive and activeColor or inactiveColor
+	}):Play()
+end
+
+-- Initialize Button Displays
+toggleVisuals(harvestBtn, AUTO_HARVEST)
+toggleVisuals(stealBtn, AUTO_STEAL)
+toggleVisuals(sellBtn, AUTO_SELL)
+toggleVisuals(plantBtn, AUTO_PLANT)
+
+-- Click Listeners for Automation Controls
+harvestBtn.MouseButton1Click:Connect(function()
+	AUTO_HARVEST = not AUTO_HARVEST
+	toggleVisuals(harvestBtn, AUTO_HARVEST)
+end)
+
+stealBtn.MouseButton1Click:Connect(function()
+	AUTO_STEAL = not AUTO_STEAL
+	toggleVisuals(stealBtn, AUTO_STEAL)
+end)
+
+sellBtn.MouseButton1Click:Connect(function()
+	AUTO_SELL = not AUTO_SELL
+	toggleVisuals(sellBtn, AUTO_SELL)
+end)
+
+plantBtn.MouseButton1Click:Connect(function()
+	AUTO_PLANT = not AUTO_PLANT
+	toggleVisuals(plantBtn, AUTO_PLANT)
+end)
+
+---------------------------------------------------
+-- WINDOW MINIMIZE / OPEN LOGIC
+---------------------------------------------------
+menuToggleBtn.Text = "Hide Menu"
+menuToggleBtn.MouseButton1Click:Connect(function()
+	MENU_VISIBLE = not MENU_VISIBLE
+	frame.Visible = MENU_VISIBLE
+	
+	if MENU_VISIBLE then
+		menuToggleBtn.Text = "Hide Menu"
+		menuToggleBtn.BackgroundColor3 = Color3.fromRGB(44, 62, 80)
+	else
+		menuToggleBtn.Text = "Show Menu"
+		menuToggleBtn.BackgroundColor3 = Color3.fromRGB(41, 128, 185)
+	end
+end)
+
+---------------------------------------------------
+-- UNIFIED AUTOMATION FRAMEWORK LOOP
+---------------------------------------------------
+task.spawn(function()
+	while true do
+		task.wait(SCAN_RATE)
+		
+		if not hrp then continue end
+
+		---------------------------------------------------
+		-- MODULE 1: HARVEST, STEAL, AND PLANT LOGIC
+		---------------------------------------------------
+		if AUTO_HARVEST or AUTO_STEAL or AUTO_PLANT then
+			for _, plot in ipairs(workspace:GetDescendants()) do
+				if plot:HasTag("GardenPlot") or plot.Name == "GardenPlot" then
+					local prompt = plot:FindFirstChildOfClass("ProximityPrompt")
+					
+					if prompt and prompt.Enabled then
+						local distance = (hrp.Position - plot.Position).Magnitude
+						if distance <= INTERACT_RADIUS then
+							
+							local ownerName = plot:GetAttribute("Owner") or (plot:FindFirstChild("Owner") and plot.Owner.Value)
+							local isMyPlot = (ownerName == player.Name) or (ownerName == nil)
+
+							local triggerAction = false
+							
+							-- Harvesting logic
+							if prompt.ActionText == "Harvest" then
+								if isMyPlot and AUTO_HARVEST then
+									triggerAction = true
+								elseif not isMyPlot and AUTO_STEAL then
+									triggerAction = true
+								end
+							
+							-- Planting logic
+							elseif prompt.ActionText == "Plant Seed" and AUTO_PLANT and isMyPlot then
+								triggerAction = true
+							end
+
+							if triggerAction then
+								prompt:InputHoldBegin()
+								task.wait(0.05) 
+								prompt:InputHoldEnd()
+							end
+						end
+					end
+				end
+			end
+		end
+
+		---------------------------------------------------
+		-- MODULE 2: AUTOMATED SELLING
+		---------------------------------------------------
+		if AUTO_SELL then
+			local sellZone = workspace:FindFirstChild("SellZone")
+			if sellZone and sellZone:IsA("BasePart") then
+				local distanceToSell = (hrp.Position - sellZone.Position).Magnitude
+				
+				if distanceToSell <= SELL_RADIUS then
+					local sellPrompt = sellZone:FindFirstChildOfClass("ProximityPrompt")
+					if sellPrompt and sellPrompt.Enabled then
+						sellPrompt:InputHoldBegin()
+						task.wait(0.05)
+						sellPrompt:InputHoldEnd()
+					end
+				end
+			end
+		end
+	end
+end)
+
